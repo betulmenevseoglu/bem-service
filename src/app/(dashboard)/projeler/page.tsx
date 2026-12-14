@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Plus, Pencil, Building2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { atananProjeIdleri } from '@/lib/projeler'
 
 type KategoriFiltre = 'tumu' | ProjeTipi
 
@@ -39,6 +40,38 @@ export default async function ProjelerPage({
   const { data: myProfile } = await supabase.from('profiles').select('rol').eq('id', user.id).single()
   const { data: hepsi } = await supabase.from('projeler').select('*').order('ad')
   const tumProjeler = (hepsi ?? []) as Proje[]
+
+  // Saha mühendisi: yalnızca iş emri atanmış devreye alma projeleri (malzeme takibi için)
+  if (myProfile?.rol !== 'yonetici') {
+    const atananlar = await atananProjeIdleri(supabase, user.id)
+    const benim = tumProjeler.filter(p => atananlar.has(p.id) && p.proje_tipi === 'devreye_alma')
+    return (
+      <div className="max-w-3xl mx-auto space-y-4">
+        <div>
+          <h1 className="text-2xl font-bold">Projeler</h1>
+          <p className="text-muted-foreground text-sm mt-1">
+            Size iş emri atanan devreye alma projelerinin malzeme durumu
+          </p>
+        </div>
+        <Card>
+          <CardContent className="p-0">
+            {benim.length === 0 ? (
+              <p className="text-center text-muted-foreground py-12 text-sm">Görüntüleyebileceğiniz proje yok.</p>
+            ) : (
+              <div className="divide-y">
+                {benim.map(p => (
+                  <Link key={p.id} href={`/projeler/${p.id}`} className="block p-4 space-y-1 hover:bg-accent">
+                    <div className="font-medium text-sm">{p.ad}</div>
+                    <div className="text-xs text-muted-foreground">{p.musteri_firma}</div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   const projeler = tumProjeler.filter(p => aktifTab === 'tumu' || p.proje_tipi === aktifTab)
 

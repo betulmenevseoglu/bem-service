@@ -15,6 +15,18 @@ import { Plus, Trash2, Pencil, Loader2, AlertTriangle, Package, Truck } from 'lu
 
 interface Props {
   projeId: string
+  bolum: 'malzeme' | 'sevkiyat'
+  /** Saha mühendisi görünümü: ekleme, düzenleme ve silme kapalı */
+  saltOkunur?: boolean
+}
+
+// Miktarlar tam sayıdır: ondalık, eksi ve üslü gösterim tuşlarını engelle
+function sadeceTamSayi(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (['.', ',', 'e', 'E', '+', '-'].includes(e.key)) e.preventDefault()
+}
+
+function tamSayiMi(deger: string) {
+  return /^\d+$/.test(deger.trim())
 }
 
 interface SevkSatiri {
@@ -39,7 +51,7 @@ const BOS_SEVKIYAT_FORM = {
   satirlar: [{ malzeme_id: '', miktar: '' }] as SevkSatiri[],
 }
 
-export function MalzemeSevkiyat({ projeId }: Props) {
+export function MalzemeSevkiyat({ projeId, bolum, saltOkunur = false }: Props) {
   const supabase = createClient()
   const [loading, setLoading] = useState(true)
   const [malzemeler, setMalzemeler] = useState<ProjeMalzeme[]>([])
@@ -129,13 +141,15 @@ export function MalzemeSevkiyat({ projeId }: Props) {
     if (dolu.some(s => !s.malzeme_adi.trim())) { setMalzemeError('Miktar girilen her satırda malzeme adı zorunludur.'); return }
     if (dolu.length === 0) { setMalzemeError('Malzeme adı zorunludur.'); return }
 
+    if (dolu.some(s => s.planlanan_miktar.trim() && !tamSayiMi(s.planlanan_miktar))) { setMalzemeError('Miktar tam sayı olmalıdır (1, 2, 3...).'); return }
+
     setMalzemeSaving(true)
     setMalzemeError(null)
 
     const payloads = dolu.map(s => ({
       malzeme_adi: s.malzeme_adi.trim(),
       birim: s.birim.trim() || 'Adet',
-      planlanan_miktar: parseFloat(s.planlanan_miktar) || 0,
+      planlanan_miktar: parseInt(s.planlanan_miktar, 10) || 0,
     }))
 
     if (malzemeDuzenlenen) {
@@ -216,6 +230,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
     const gecerliSatirlar = satirlar.filter(s => s.malzeme_id && parseFloat(s.miktar) > 0)
     if (!irsaliyeNo.trim()) { setSevkiyatError('İrsaliye numarası zorunludur.'); return }
     if (gecerliSatirlar.length === 0) { setSevkiyatError('En az bir malzeme satırı ekleyin.'); return }
+    if (gecerliSatirlar.some(s => !tamSayiMi(s.miktar))) { setSevkiyatError('Miktar tam sayı olmalıdır (1, 2, 3...).'); return }
 
     setSevkiyatSaving(true)
     setSevkiyatError(null)
@@ -250,7 +265,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
     const satirRows = gecerliSatirlar.map(s => ({
       sevkiyat_id: sevkiyatId,
       malzeme_id: s.malzeme_id,
-      miktar: parseFloat(s.miktar),
+      miktar: parseInt(s.miktar, 10),
     }))
     const { error: hataSatir } = await supabase.from('proje_sevkiyat_satirlari').insert(satirRows)
 
@@ -285,11 +300,13 @@ export function MalzemeSevkiyat({ projeId }: Props) {
       {listeError && <Alert variant="destructive"><AlertDescription>{listeError}</AlertDescription></Alert>}
 
       {/* Malzeme Listesi */}
+      {bolum === 'malzeme' && (
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base flex items-center gap-2">
             <Package className="h-4 w-4 text-[#1FBFB8]" /> Malzeme Listesi
           </CardTitle>
+          {!saltOkunur && (
           <Dialog open={malzemeDialogOpen} onOpenChange={setMalzemeDialogOpen}>
             <DialogTrigger asChild>
               <Button size="sm" variant="outline" onClick={() => openMalzemeDialog()}><Plus className="h-4 w-4" /> Malzeme Ekle</Button>
@@ -336,7 +353,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
                           placeholder="Birim (Adet, Metre, Kg...)"
                         />
                         <Input
-                          type="number" min="0" step="0.01"
+                          type="number" min="0" step="1" inputMode="numeric" onKeyDown={sadeceTamSayi}
                           value={satir.planlanan_miktar}
                           onChange={e => malzemeSatiriGuncelle(i, { planlanan_miktar: e.target.value })}
                           placeholder="Planlanan miktar"
@@ -366,12 +383,14 @@ export function MalzemeSevkiyat({ projeId }: Props) {
               </form>
             </DialogContent>
           </Dialog>
+          )}
         </CardHeader>
         <CardContent className="p-0">
           {malzemeler.length === 0 ? (
             <p className="text-center text-muted-foreground py-8 text-sm">Henüz malzeme eklenmedi.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+            <div className="hidden sm:block overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -380,7 +399,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
                     <TableHead className="text-right">Planlanan</TableHead>
                     <TableHead className="text-right">Sevk Edilen</TableHead>
                     <TableHead className="text-right">Kalan</TableHead>
-                    <TableHead className="w-20"></TableHead>
+                    {!saltOkunur && <TableHead className="w-20"></TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -397,6 +416,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
                           {kalan < 0 && <AlertTriangle className="h-3 w-3 inline mr-1 -mt-0.5" />}
                           {kalan}
                         </TableCell>
+                        {!saltOkunur && (
                         <TableCell>
                           <div className="flex gap-1 justify-end">
                             <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMalzemeDialog(m)}>
@@ -407,22 +427,56 @@ export function MalzemeSevkiyat({ projeId }: Props) {
                             </Button>
                           </div>
                         </TableCell>
+                        )}
                       </TableRow>
                     )
                   })}
                 </TableBody>
               </Table>
             </div>
+
+            <div className="sm:hidden divide-y">
+              {malzemeler.map(m => {
+                const sevkEdilen = sevkEdilenMiktar(m.id)
+                const kalan = m.planlanan_miktar - sevkEdilen
+                return (
+                  <div key={m.id} className="px-4 py-3 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-medium text-sm">{m.malzeme_adi}</span>
+                      {!saltOkunur && (
+                        <div className="flex gap-1 shrink-0">
+                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMalzemeDialog(m)} aria-label="Düzenle">
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleMalzemeSil(m)} aria-label="Sil">
+                            <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+                      <div>Planlanan<p className="text-sm font-medium text-foreground">{m.planlanan_miktar} {m.birim}</p></div>
+                      <div>Gönderilen<p className="text-sm font-medium text-foreground">{sevkEdilen} {m.birim}</p></div>
+                      <div>Kalan<p className={`text-sm font-medium ${kalan < 0 ? 'text-red-600' : 'text-foreground'}`}>{kalan} {m.birim}</p></div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+            </>
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Sevkiyatlar */}
+      {bolum === 'sevkiyat' && (
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-base flex items-center gap-2">
             <Truck className="h-4 w-4 text-[#1FBFB8]" /> Sevkiyatlar (İrsaliyeler)
           </CardTitle>
+          {!saltOkunur && (
           <Dialog open={sevkiyatDialogOpen} onOpenChange={setSevkiyatDialogOpen}>
             <DialogTrigger asChild>
               <Button size="sm" disabled={malzemeler.length === 0} onClick={() => openSevkiyatDialog()}><Plus className="h-4 w-4" /> Yeni Sevkiyat</Button>
@@ -467,7 +521,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
                             ))}
                           </select>
                           <Input
-                            type="number" min="0" step="0.01" placeholder="Miktar"
+                            type="number" min="1" step="1" inputMode="numeric" onKeyDown={sadeceTamSayi} placeholder="Miktar"
                             className="w-28"
                             value={row.miktar}
                             onChange={e => satirGuncelle(i, { miktar: e.target.value })}
@@ -497,6 +551,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
               </form>
             </DialogContent>
           </Dialog>
+          )}
         </CardHeader>
         <CardContent className="p-0">
           {sevkiyatlar.length === 0 ? (
@@ -514,6 +569,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-xs text-muted-foreground mr-2">{s.satirlar.length} kalem</span>
+                      {!saltOkunur && (<>
                       <Button
                         variant="ghost" size="icon" className="h-7 w-7"
                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); openSevkiyatDialog(s) }}
@@ -526,6 +582,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
                       >
                         <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                       </Button>
+                      </>)}
                     </div>
                   </summary>
                   <div className="mt-2 pl-2 space-y-1">
@@ -543,6 +600,7 @@ export function MalzemeSevkiyat({ projeId }: Props) {
           )}
         </CardContent>
       </Card>
+      )}
     </div>
   )
 }
