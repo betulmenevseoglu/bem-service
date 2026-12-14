@@ -2,6 +2,7 @@
 import { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { etkinlikKaydet } from '@/lib/oturum'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -20,6 +21,7 @@ function LoginForm() {
   const supabase = createClient()
 
   const pasifHata = searchParams.get('error') === 'pasif'
+  const zamanAsimi = searchParams.get('error') === 'zaman-asimi'
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -31,6 +33,8 @@ function LoginForm() {
       setLoading(false)
       return
     }
+    // Önceki oturumdan kalan eski zaman damgası yeni oturumu hemen kapatmasın
+    etkinlikKaydet()
     router.push('/')
     router.refresh()
   }
@@ -45,6 +49,16 @@ function LoginForm() {
       {pasifHata && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>Hesabınız pasif edilmiştir. Yöneticinize başvurun.</AlertDescription>
+        </Alert>
+      )}
+      {searchParams.get('error') === 'profil' && !error && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>Kullanıcı profiliniz bulunamadı. Yöneticinize başvurun.</AlertDescription>
+        </Alert>
+      )}
+      {zamanAsimi && !error && (
+        <Alert className="mb-4">
+          <AlertDescription>Uzun süre işlem yapılmadığı için oturumunuz kapatıldı. Lütfen tekrar giriş yapın.</AlertDescription>
         </Alert>
       )}
       {error && (

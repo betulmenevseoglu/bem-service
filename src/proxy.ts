@@ -1,29 +1,56 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { createServerClient } from '@supabase/ssr'
 
-export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl
+export async function proxy(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl
 
   const isAuthPage = pathname.startsWith('/login')
   const isApiRoute = pathname.startsWith('/api')
   if (isApiRoute) return NextResponse.next()
 
-  // Detect session by checking for any Supabase auth cookie
-  // This is a fast local check — no network call to Supabase
-  const hasSession = request.cookies.getAll().some(c => c.name.includes('auth-token'))
+  let response = NextResponse.next({ request })
 
-  if (!hasSession && !isAuthPage) {
+  // Oturum burada doğrulanır ve süresi dolduysa yenilenir. Yalnızca çerezin varlığına
+  // bakmak, geçersiz çerezde "/" ile "/login" arasında sonsuz yönlendirmeye yol açıyordu
+  // (server component'ler yenilenen çerezi yazamaz, bunu yalnızca proxy yapabilir).
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() { return request.cookies.getAll() },
+        setAll(cookiesToSet, headers) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
+          response = NextResponse.next({ request })
+          cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options))
+          Object.entries(headers ?? {}).forEach(([k, v]) => response.headers.set(k, v))
+        },
+      },
+    }
+  )
+  // Korumalı sayfalarda getClaims: imzayı yerelde doğrular (ES256), her geçişte ağa çıkmaz.
+  // Giriş sayfasında getUser: sunucuda iptal edilmiş bir oturum burada kesin olarak
+  // elenir; böylece sayfa ile proxy farklı karar verip döngüye giremez.
+  const oturumVar = isAuthPage
+    ? !!(await supabase.auth.getUser()).data.user
+    : !!(await supabase.auth.getClaims()).data?.claims
+
+  function yonlendir(hedef: string) {
     const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    return NextResponse.redirect(url)
+    url.pathname = hedef
+    url.search = ''
+    const yonlendirme = NextResponse.redirect(url)
+    // Yenilenen ya da silinen oturum çerezleri yönlendirmede de tarayıcıya gitmeli
+    response.cookies.getAll().forEach(c => yonlendirme.cookies.set(c))
+    return yonlendirme
   }
 
-  if (hasSession && isAuthPage) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/'
-    return NextResponse.redirect(url)
-  }
+  if (!oturumVar && !isAuthPage) return yonlendir('/login')
 
-  return NextResponse.next()
+  // ?error=... ile gelinen giriş sayfasından geri göndermeyiz (döngü oluşmasın)
+  if (oturumVar && isAuthPage && !searchParams.has('error')) return yonlendir('/')
+
+  return response
 }
 
 export const config = {

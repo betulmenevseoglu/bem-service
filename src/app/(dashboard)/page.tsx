@@ -9,7 +9,7 @@ export default async function DashboardPage() {
   if (!user) redirect('/login')
 
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
-  if (!profile) redirect('/login')
+  if (!profile) redirect('/login?error=profil')
 
   // Fetch work orders (all for yonetici, only assigned for saha_muhendisi)
   let isEmriQuery = supabase

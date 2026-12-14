@@ -31,7 +31,7 @@ src/app/
 ### Auth & routing
 
 - **`src/proxy.ts`** — this is the middleware file (Next.js 16 renamed it; do NOT create `middleware.ts`)
-- Session is detected by checking for Supabase auth cookies (`auth-token`) — a fast local check, no network call
+- The proxy validates and refreshes the session (`getClaims()` on protected pages, `getUser()` on `/login`) — do not go back to checking only for the cookie's presence (stale cookies caused a `/` ↔ `/login` redirect loop)
 - `SifreDegistirGuard` in the dashboard layout redirects users with `sifre_degistir_gerekli: true` to `/sifre-degistir` using `window.location.href` (not `router.push`) to force a full reload and clear stale `useAuth` cache
 
 ### Three Supabase clients — use the right one
